@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Aero Shooter - Rishabh Game Group</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; font-family: 'Courier New', Courier, monospace; color: white; user-select: none; touch-action: none; }
+        canvas { display: block; }
+        #hud {
+            position: absolute; top: 10px; left: 10px; font-size: 20px; pointer-events: none;
+            text-shadow: 2px 2px #000; color: #00ffcc;
+        }
+        #game-over {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            background: rgba(0, 20, 40, 0.95); padding: 40px; border: 2px solid #00ffcc;
+            text-align: center; display: none; z-index: 10; width: 80%; max-width: 400px;
+        }
+        .dev-tag { color: #ff00ff; font-weight: bold; font-size: 22px; display: block; margin: 20px 0; }
+        button {
+            background: #00ffcc; color: #000; border: none; padding: 15px 30px;
+            font-size: 18px; font-weight: bold; cursor: pointer; border-radius: 5px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="hud">SCORE: <span id="score">0</span> | HP: <span id="hp">100</span></div>
+
+    <div id="game-over">
+        <h1 style="color: #ff3333;">MISSION FAILED</h1>
+        <p>Final Score: <span id="final-score">0</span></p>
+        <p style="font-size: 14px; margin-bottom: 5px;">Developed by</p>
+        <span class="dev-tag">Rishabh Game Group</span>
+        <button onclick="location.reload()">RE-DEPLOY</button>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score');
+    const hpEl = document.getElementById('hp');
+
+    let score = 0;
+    let gameActive = true;
+    let stars = [];
+    
+    // Player Setup
+    const player = {
+        x: 0, y: 0, w: 40, h: 45, speed: 7, hp: 100,
+        bullets: [], targetX: 0, targetY: 0, isMoving: false
+    };
+
+    // Game state
+    let enemies = [];
+    let enemyBullets = [];
+    let keys = {};
+    let frame = 0;
+
+    function init() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        player.x = canvas.width / 2;
+        player.y = canvas.height - 100;
+        // Background Stars
+        for(let i=0; i<100; i++) stars.push({x: Math.random()*canvas.width, y: Math.random()*canvas.height, s: Math.random()*2});
+    }
+
+    // Input handling
+    window.addEventListener('keydown', e => keys[e.code] = true);
+    window.addEventListener('keyup', e => keys[e.code] = false);
+    
+    // Mobile Touch
+    canvas.addEventListener('touchstart', handleTouch);
+    canvas.addEventListener('touchmove', handleTouch);
+    function handleTouch(e) {
+        if(!gameActive) return;
+        player.x = e.touches[0].clientX;
+        player.y = e.touches[0].clientY - 50;
+        player.isMoving = true;
+    }
+
+    function spawnEnemy() {
+        if(!gameActive) return;
+        enemies.push({
+            x: Math.random() * (canvas.width - 40),
+            y: -50,
+            w: 40, h: 30,
+            hp: 2,
+            speed: 2 + (score / 100)
+        });
+        setTimeout(spawnEnemy, Math.max(400, 1500 - (score * 10)));
+    }
+
+    function drawPlayer() {
+        ctx.fillStyle = '#00ffcc';
+        ctx.beginPath();
+        ctx.moveTo(player.x, player.y - 20);
+        ctx.lineTo(player.x - 20, player.y + 20);
+        ctx.lineTo(player.x + 20, player.y + 20);
+        ctx.fill();
+        // Thruster glow
+        ctx.fillStyle = '#ffaa00';
+        ctx.fillRect(player.x - 5, player.y + 20, 10, 5 + Math.random()*10);
+    }
+
+    function update() {
+        if(!gameActive) return;
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Starfield
+        ctx.fillStyle = '#fff';
+        stars.forEach(s => {
+            s.y += s.s + 2;
+            if(s.y > canvas.height) s.y = 0;
+            ctx.fillRect(s.x, s.y, 1, 1);
+        });
+
+        // PC Movement
+        if(keys['ArrowLeft'] || keys['KeyA']) player.x -= player.speed;
+        if(keys['ArrowRight'] || keys['KeyD']) player.x += player.speed;
+        if(keys['ArrowUp'] || keys['KeyW']) player.y -= player.speed;
+        if(keys['ArrowDown'] || keys['KeyS']) player.y += player.speed;
+        if(keys['Space'] && frame % 10 === 0) player.bullets.push({x: player.x, y: player.y, v: 10});
+        
+        // Mobile Auto-fire
+        if(player.isMoving && frame % 10 === 0) player.bullets.push({x: player.x, y: player.y, v: 10});
+
+        // Player Bullets
+        player.bullets.forEach((b, i) => {
+            b.y -= b.v;
+            ctx.fillStyle = '#ffff00';
+            ctx.fillRect(b.x - 2, b.y, 4, 15);
+            if(b.y < 0) player.bullets.splice(i, 1);
+        });
+
+        // Enemies
+        enemies.forEach((en, i) => {
+            en.y += en.speed;
+            ctx.fillStyle = '#ff3366';
+            ctx.fillRect(en.x, en.y, en.w, en.h);
+            
+            // Enemy Shooting
+            if(frame % 100 === 0) enemyBullets.push({x: en.x + en.w/2, y: en.y + en.h, v: 5});
+
+            // Collision: Bullet vs Enemy
+            player.bullets.forEach((b, bi) => {
+                if(b.x > en.x && b.x < en.x + en.w && b.y > en.y && b.y < en.y + en.h) {
+                    en.hp--;
+                    player.bullets.splice(bi, 1);
+                    if(en.hp <= 0) {
+                        enemies.splice(i, 1);
+                        score += 10;
+                        scoreEl.innerText = score;
+                    }
+                }
+            });
+
+            // Collision: Player vs Enemy
+            if(Math.abs(player.x - en.x) < 30 && Math.abs(player.y - en.y) < 30) {
+                takeDamage(20);
+                enemies.splice(i, 1);
+            }
+        });
+
+        // Enemy Bullets
+        enemyBullets.forEach((eb, i) => {
+            eb.y += eb.v;
+            ctx.fillStyle = '#ff0000';
+            ctx.beginPath();
+            ctx.arc(eb.x, eb.y, 5, 0, Math.PI*2);
+            ctx.fill();
+
+            if(Math.abs(eb.x - player.x) < 20 && Math.abs(eb.y - player.y) < 20) {
+                takeDamage(10);
+                enemyBullets.splice(i, 1);
+            }
+        });
+
+        drawPlayer();
+        frame++;
+        requestAnimationFrame(update);
+    }
+
+    function takeDamage(amt) {
+        player.hp -= amt;
+        hpEl.innerText = player.hp;
+        if(player.hp <= 0) {
+            gameActive = false;
+            document.getElementById('game-over').style.display = 'block';
+            document.getElementById('final-score').innerText = score;
+        }
+    }
+
+    window.addEventListener('resize', init);
+    init();
+    spawnEnemy();
+    update();
+</script>
+</body>
+</html>
